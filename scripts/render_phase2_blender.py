@@ -562,7 +562,11 @@ def main():
         ("p28_onward_lobby", lambda: render_sculpture_lobby("p28_onward_lobby", "Untitled 75", finish="obsidian_chrome", height_m=1.80)),
     ]
 
+    canvases_only = "--canvases-only" in sys.argv
+    canvas_keys = ("wall", "gallery", "home")
     for name, fn in jobs:
+        if canvases_only and not any(k in name for k in canvas_keys):
+            continue
         out_file = OUT_DIR / f"{name}.jpg"
         print(f"[RENDER] {name} ...", flush=True)
         fn()

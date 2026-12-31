@@ -46,7 +46,7 @@ def make_sculpture_mat(name: str, hex_color: str, style: str = "chrome"):
 
 
 def build_multicolor_mecha(name, spline_path: Path, target_height: float, loc=(0, 0, 0)):
-    """Build 3D Mecha sculpture with its original 4-color zones (red torso, gold arms/leg, blue leg)."""
+    """Build 3D Mecha sculpture from continuous squiggle path with original 3-color zones (red torso, gold arms/leg, blue leg)."""
     data = json.loads(spline_path.read_text(encoding="utf-8"))
     polylines = data["polylines"]
     all_y = [pt[1] for pl in polylines for pt in pl]
@@ -59,40 +59,56 @@ def build_multicolor_mecha(name, spline_path: Path, target_height: float, loc=(0
         "blue": make_sculpture_mat("Mecha_Blue", "#1c4a8c", style="chrome"),
     }
 
+    def point_zone(px, py):
+        nz = (py - min_y) / span_y
+        if nz < 0.48:
+            return "blue" if px > 0.0 else "gold"
+        return "gold" if abs(px) > 0.14 else "red"
+
     objs = []
-    for idx, pl in enumerate(polylines):
+    seg_idx = 0
+    for pl in polylines:
         if len(pl) < 2:
             continue
-        # Classify polyline by its average normalized (x, y) matching original Untitled.png color zones
-        avg_x = sum(p[0] for p in pl) / len(pl)
-        avg_y = sum(p[1] for p in pl) / len(pl)
-        norm_z = (avg_y - min_y) / span_y  # 0=feet, 1=head
-        if norm_z < 0.48:
-            zone = "blue" if avg_x > 0.0 else "gold"
-        else:
-            zone = "gold" if abs(avg_x) > 0.14 else "red"
+        # Partition continuous polyline into contiguous same-zone runs (sharing boundary point for seamless continuity)
+        run = [pl[0]]
+        cur_zone = point_zone(pl[0][0], pl[0][1])
+        runs = []
+        for pt in pl[1:]:
+            z = point_zone(pt[0], pt[1])
+            run.append(pt)
+            if z != cur_zone:
+                runs.append((cur_zone, run))
+                run = [pt]
+                cur_zone = z
+        if len(run) >= 2:
+            runs.append((cur_zone, run))
 
-        curve_data = bpy.data.curves.new(name=f"{name}_{idx}", type="CURVE")
-        curve_data.dimensions = "3D"
-        curve_data.resolution_u = 10
-        curve_data.bevel_depth = target_height * 0.016 * 0.5
-        curve_data.bevel_resolution = 6
-        curve_data.use_fill_caps = True
+        for zone, pts in runs:
+            if len(pts) < 2:
+                continue
+            curve_data = bpy.data.curves.new(name=f"{name}_{seg_idx}", type="CURVE")
+            curve_data.dimensions = "3D"
+            curve_data.resolution_u = 10
+            curve_data.bevel_depth = target_height * 0.016 * 0.5
+            curve_data.bevel_resolution = 6
+            curve_data.use_fill_caps = True
 
-        spline = curve_data.splines.new("POLY")
-        spline.points.add(len(pl) - 1)
-        for i, (px, py) in enumerate(pl):
-            x = px * (target_height / span_y)
-            z = (py - min_y) * (target_height / span_y)
-            y = -math.cos(min(1.5, abs(px) * 2.2)) * (target_height * 0.07)
-            spline.points[i].co = (x, y, z, 1.0)
+            spline = curve_data.splines.new("POLY")
+            spline.points.add(len(pts) - 1)
+            for i, (px, py) in enumerate(pts):
+                x = px * (target_height / span_y)
+                z_val = (py - min_y) * (target_height / span_y)
+                y = -math.cos(min(1.5, abs(px) * 2.2)) * (target_height * 0.07)
+                spline.points[i].co = (x, y, z_val, 1.0)
 
-        obj = bpy.data.objects.new(f"{name}_{idx}", curve_data)
-        bpy.context.collection.objects.link(obj)
-        obj.location = Vector(loc)
-        obj.rotation_euler = (0, 0, math.radians(-16))
-        obj.data.materials.append(mats[zone])
-        objs.append(obj)
+            obj = bpy.data.objects.new(f"{name}_{seg_idx}", curve_data)
+            bpy.context.collection.objects.link(obj)
+            obj.location = Vector(loc)
+            obj.rotation_euler = (0, 0, math.radians(-16))
+            obj.data.materials.append(mats[zone])
+            objs.append(obj)
+            seg_idx += 1
     return objs
 
 
